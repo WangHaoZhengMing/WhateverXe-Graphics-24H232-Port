@@ -12,7 +12,10 @@
 2. 内屏固件启动画面专用端口检查，允许接管时模式暂为 0，保留运行期模式要求及电源、链路检查。
 3. 诊断记录 WEXLocalPortDiagnostic / WEXLocalHandoffDiagnostic / WEXLocalBootPanelQualified。
 4. 最低亮度设为 1311/65535（约 2% PWM），熄屏电源路径保持独立。
-5. 内核态运行时内存页补丁（挂钩 `_cs_validate_page`），在签名哈希校验通过后将 `AppleIntelTGLGraphicsMTLDriver` 偏移 `0x7ed87` 处的 `75 0d` 替换为 `90 90`，根治每个 Metal Command Buffer 泄漏约 72 KB POSH 缓冲区的缺陷（上游 #47，导致 `WindowServer` 等进程内存随运行时间无限增长），同时完整保留磁盘文件原始 Mod 签名链，无需 `amfi=0x80`（诊断属性：`WEXLocalMetalLeakFixReady` / `WEXLocalMetalLeakFixLive`）。
+5. 内核态运行时内存页补丁（挂钩 `_cs_validate_page`），在签名哈希校验通过后：
+   - 将 `AppleIntelTGLGraphicsMTLDriver` 偏移 `0x7ed87` 处的 `75 0d` 替换为 `90 90`，根治每个 Metal Command Buffer 泄漏约 72 KB POSH 缓冲区的缺陷（上游 #47，导致 `WindowServer` 等进程内存随运行时间无限增长），诊断属性：`WEXLocalMetalLeakFixReady` / `WEXLocalMetalLeakFixLive`；
+   - 将 `AppleIntelTGLGraphicsVADriver` 中 `VphalRenderer` 未判空的 3 处 Vebox 渲染组件（`0x910`）访问点（页 `0x130000` 偏移 `0x130ea0`、页 `0x131000` 偏移 `0x131d42`、页 `0x133000` 偏移 `0x1336f3`）在内存中修正，解决 Photo Booth / `VTPixelTransferSessionTransferImage` 调用 `AVFPixelProcess_PrepareToTransferImages` 时的空指针崩溃，诊断属性：`WEXLocalVaVppFixReady` / `WEXLocalVaVppFixLive`。
+   两项修正均完整保留磁盘文件原始 Mod 签名链，无需 `amfi=0x80`。
 6. 可选控制中心绕行脚本 METAL_ERROR_MODE=5；这是用户偏好设置，不是 Metal 驱动修复，不自动全局应用。
 
 ## 在另一台机器安装

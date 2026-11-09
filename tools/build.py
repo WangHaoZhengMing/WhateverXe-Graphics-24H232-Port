@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as t:
  entries=plistlib.loads(cp.read_bytes())
  for entry in entries:entry['BundleIsRelocatable']=False
  cp.write_bytes(plistlib.dumps(entries))
- run('pkgbuild','--root',root,'--component-plist',cp,'--identifier','local.whateverxe.port.24H232','--version','0.4.1.1','--install-location','/',component)
+ run('pkgbuild','--root',root,'--component-plist',cp,'--identifier','local.whateverxe.port.24H232','--version','0.4.1.2','--install-location','/',component)
  run('pkgutil','--expand',component,expanded/'Port.pkg')
  tree=ET.parse(expanded/'Distribution');d=tree.getroot();d.find('title').text='WhateverXe Graphics 0.4.1 — Local 24H232 Port'
  allowed=d.find('./volume-check/allowed-os-versions');allowed.clear();ET.SubElement(allowed,'os-version',min='15.8.2',before='15.8.3')
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as t:
  ET.SubElement(d,'installation-check',script='localBuildCheck()')
  ET.SubElement(d.find('choices-outline'),'line',choice='LocalPort')
  ch=ET.SubElement(d,'choice',id='LocalPort',title='Local EFI plugin and instructions',visible='false',selected='true');ET.SubElement(ch,'pkg-ref',id='local.whateverxe.port.24H232')
- ref=ET.SubElement(d,'pkg-ref',id='local.whateverxe.port.24H232',version='0.4.1.1');ref.text='#Port.pkg'
+ ref=ET.SubElement(d,'pkg-ref',id='local.whateverxe.port.24H232',version='0.4.1.2');ref.text='#Port.pkg'
  tree.write(expanded/'Distribution',encoding='utf-8',xml_declaration=True)
  out=R/'target/WhateverXe-Graphics-0.4.1-Port-24H232.pkg';run('pkgutil','--flatten',expanded,out)
  (R/'target/SHA256SUMS').write_text(hashlib.sha256(out.read_bytes()).hexdigest()+'  '+out.name+'\n')
