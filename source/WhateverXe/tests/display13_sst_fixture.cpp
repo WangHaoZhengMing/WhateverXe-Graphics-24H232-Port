@@ -32,6 +32,7 @@ struct Map {
  }
 };
 struct Context {
+ OSObject *firmwareLink=nullptr;
  Display13Power::NativeBridge bridge;void *lock=reinterpret_cast<void *>(1),*controller=nullptr,*access=nullptr;
  Display13Power::MainLinkAUX mainLink[2];alignas(void *) uint8_t powerBytes[0x80]{};void *power=powerBytes;
  Map *map=nullptr;bool panelFaulted=false,clockFaulted=false,memoryFaulted=false,clockStopped=false;
@@ -68,7 +69,7 @@ struct XE {
  uintptr_t orgDisplay13EnablePort=0,orgDisplay13DisablePort=0;
  static bool display13MainLinkAUX(void*,bool,bool=false);
  static uint32_t wrapDisplay13EnablePort(void*);static uint32_t wrapDisplay13DisablePort(void*);
- static uint8_t *display13BootPanelPort(void*);static uint8_t *display13SSTPort(void*);static bool display13HDMIPort(void*);
+ static uint8_t *display13SSTPort(void*);static bool display13HDMIPort(void*);
  static uint32_t wrapDisplay13TCSignal(void*,uint32_t,uint32_t,void*){assert(false);return 1;}
  static uint32_t wrapDisplay13SignalLevels(void*,uint32_t,uint32_t,void*);
  static uint32_t wrapDisplay13TrainingPattern(void*,uint32_t);
@@ -154,19 +155,6 @@ void setup(Fixture &f,Map &map,unsigned ddi,unsigned pipe,unsigned lanes,unsigne
  assert(c.bridge.outputHeld(io,ddi,pipe));map.reads.clear();map.writes.clear();
 }
 int main(int argc,char **argv){
- for(unsigned ddi=0;ddi<2;++ddi) {
-  Fixture f(0,0,ddi);Map map;setup(f,map,ddi,0,4,20,true);
-  auto &b=display13FBPower.bridge;b.bootPort=ddi;b.bootAdopted=false;
-  b.bootPGProtected=b.bootDDIProtected=true;
-  put(f.port,0x550,0U);assert(!XE::display13SSTPort(f.port));
-  assert(XE::display13BootPanelPort(f.port)==f.port);
-  assert(Display13FBMemory::field<unsigned>(f.port,0x550)==0);
-  b.bootAdopted=true;assert(!XE::display13BootPanelPort(f.port));b.bootAdopted=false;
-  b.bootDDIProtected=false;assert(!XE::display13BootPanelPort(f.port));b.bootDDIProtected=true;
-  b.state.faulted=true;assert(!XE::display13BootPanelPort(f.port));b.state.faulted=false;
-  state.adlnOutputWiring.panel=0;assert(!XE::display13BootPanelPort(f.port));state.adlnOutputWiring.panel=1U<<ddi;
-  put(f.port,0x550,2U);assert(!XE::display13BootPanelPort(f.port));
- }
  uint8_t *image=nullptr;
  if(argc>1){
   std::ifstream input(argv[1],std::ios::binary);std::vector<char> bytes((std::istreambuf_iterator<char>(input)),{});

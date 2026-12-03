@@ -1,7 +1,7 @@
 // Copyright (c) 2026 b00t0x. BSD-3-Clause.
 #include "kern_xe_data_access.hpp"
 #include "kern_xe_data_policy.hpp"
-#include "kern_xe_metal_leak.hpp"
+#include "kern_xe_va_vpp.hpp"
 #include <Headers/kern_api.hpp>
 #include <IOKit/IORegistryEntry.h>
 #include <libkern/OSAtomic.h>
@@ -76,6 +76,7 @@ int checkMap(void *cred, void *file, void *label, int prot, int flags, uint64_t 
 void XeDataAccess::init() {
     if (knownOS()) lilu.onKextLoadForce(&sandbox);
 }
+KernelPatcher::KextInfo &XeDataAccess::dependency() { return sandbox; }
 void XeDataAccess::processKernel(KernelPatcher &p) {
     if (!knownOS()) return;
     currentProcess = reinterpret_cast<decltype(currentProcess)>(p.solveSymbol(KernelPatcher::KernelID, "_current_proc"));
@@ -98,7 +99,7 @@ void XeDataAccess::processKernel(KernelPatcher &p) {
         signingIdentity && platformBinary && signatureValid);
     enabled = currentProcess && executableVnode && fileVnode && getPath && putVnode;
     IORegistryEntry::getRegistryRoot()->setProperty("WhateverXeDataAccessSymbols", enabled);
-    XeMetalLeak::processKernel(p);
+    XeVaVpp::processKernel(p);
 }
 bool XeDataAccess::processKext(KernelPatcher &p, size_t index, mach_vm_address_t address, size_t size) {
     if (index != sandbox.loadIndex) return false;

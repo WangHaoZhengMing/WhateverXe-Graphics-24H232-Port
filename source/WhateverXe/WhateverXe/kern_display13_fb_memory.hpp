@@ -268,8 +268,10 @@ inline bool sharedReservationAccepted(const SharedReservation &r,uint64_t manage
 // bootScanout=false verifies backing/ownership for a cold allocation without
 // reading any pipe bank or treating the allocation as an active display.
 inline bool apertureRange(const Pool &p,uint32_t base,uint32_t bytes,uint64_t apertureBytes) {
-    return bytes && !(base&4095) && !(bytes&4095) && base>=p.base &&
-        uint64_t(base)+bytes<=uint64_t(p.base)+p.bytes && uint64_t(base)+bytes<=apertureBytes;
+    // The descriptor exposes bytes. The last page it maps must be owned too.
+    const auto end=uint64_t(base)+((uint64_t(bytes)+4095)&~uint64_t(4095));
+    return bytes && !(base&4095) && base>=p.base && end<=uint64_t(p.base)+p.bytes &&
+        end<=uint64_t(p.base)+uint64_t(p.pages)*4096 && end<=apertureBytes;
 }
 // Native IntelScaledModeData is a 64-byte CPU allocation. Its map/memory
 // references are owned by the display pipe until native deallocateScanoutMemory.
@@ -424,7 +426,7 @@ template<class IO> Readout inspect(IO &io,const void *controller,size_t controll
         const bool source=dsi ? !(io.read(0x60400)&(1U<<31)) && (XELPGeometry::timing(geometry,dsi->htotal,dsi->vtotal) ||
             (clippedCanvas() && geometry.width<=(dsi->htotal&0x3fff)+1 && geometry.height<=(dsi->vtotal&0x3fff)+1)) :
             (dpt&(1U<<30)) && ((trans>>27)&15)==expectedDDI+1 &&
-            (dp ? ((trans>>24)&7)==2 : ((trans>>24)&7)<=1) && !((trans>>20)&7);
+            (dp ? ((trans>>24)&7)==2 : ((trans>>24)&7)<=1) && XELPGeometry::rgbLinkDepth(trans);
         if (dpt==UINT32_MAX || !source || !(trans&(1U<<31)) || (conf&0xC0000000)!=0xC0000000 ||
             !geometry.valid ||
             position || offset || (r.surface&4095) ||

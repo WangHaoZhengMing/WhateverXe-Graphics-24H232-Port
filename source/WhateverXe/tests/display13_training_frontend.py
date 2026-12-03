@@ -8,11 +8,12 @@ from pathlib import Path
 import re,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text();h=(r/'WhateverXe/kern_xe.hpp').read_text()
 def fn(sig):return re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group()
-functions='\n'.join(fn(x) for x in ['uint8_t *XE::display13BootPanelPort(', 'uint8_t *XE::display13SSTPort(', 'bool XE::display13HDMIPort(', 'bool XE::display13MainLinkAUX(', 'uint32_t XE::wrapDisplay13EnablePort(', 'uint32_t XE::wrapDisplay13DisablePort(', 'uint32_t XE::wrapDisplay13SignalLevels(', 'uint32_t XE::wrapDisplay13TrainingPattern(', 'bool XE::display13TrainingPath(', 'uint32_t XE::wrapDisplay13PortTraining(', 'bool XE::display13DeferClock(', 'bool XE::display13StopTranscoder('])
+functions='\n'.join(fn(x) for x in ['uint8_t *XE::display13SSTPort(', 'bool XE::display13HDMIPort(', 'bool XE::display13MainLinkAUX(', 'uint32_t XE::wrapDisplay13EnablePort(', 'uint32_t XE::wrapDisplay13DisablePort(', 'uint32_t XE::wrapDisplay13SignalLevels(', 'uint32_t XE::wrapDisplay13TrainingPattern(', 'bool XE::display13TrainingPath(', 'uint32_t XE::wrapDisplay13PortTraining(', 'bool XE::display13DeferClock(', 'bool XE::display13StopTranscoder('])
 binding=fn('static TGLFBBinding::Readout adlnInspectPathBinding(')
 native=(r/'tests/tgl_fb_binding.cpp').read_text().split('int main()')[0].replace('port[0x580]','port[0x700]')
 code=(r/'tests/display13_sst_fixture.cpp').read_text().split('int main(')[0]
 code=code.replace('// NATIVE_OBJECTS',native).replace('// BINDING',binding)
+code=code.replace('struct Context {','struct Context { bool bootPanelDSCCheckPending=false;')
 lease=re.search(r'\tstruct TGLTrainingLease \{.*?\n\t\};',h,re.S).group()
 code=code.replace('struct XE {','''struct XE {
  LEASE
@@ -21,6 +22,7 @@ code=code.replace('struct XE {','''struct XE {
  unsigned trainingLeaseDP13Mask=0;IORecursiveLock *tglPathPoolLock=nullptr;
  uintptr_t orgDisplay13PortTraining=0,orgTGLPathLookup=0,tglPortByDDI=0,display13DPImage=0;
  static uint32_t wrapDisplay13PortTraining(void*,void*);
+ static bool display13BootPanelDSCOff(void*,unsigned){assert(false);return false;}
  static bool display13DeferClock(void*,uint64_t,uint32_t,uintptr_t);
 '''.replace('LEASE',lease))
 code=code.replace('static bool display13StopTranscoder(void*){assert(false);return false;}','static bool display13StopTranscoder(void*);')
@@ -51,11 +53,19 @@ int main(){IORecursiveLock pool;
   lease.trainingThread=nullptr;assert(!XE::display13TrainingPath(f.path,d,p));lease.trainingThread=current_thread();
   lease.adopted=true;assert(!XE::display13TrainingPath(f.path,d,p));lease.adopted=false;
   put(f.fb,0x49e8,1U);assert(!XE::display13TrainingPath(f.path,d,p));put(f.fb,0x49e8,0U);
+  if(ddi<2)put(f.port,0x550,0U); // native constructor, before setPortMode
   assert(!XE::wrapDisplay13PortTraining(f.port,nullptr));assert(f.port[0x11a]==(cap&wanted));
   assert((map.regs[0x60540+0x1000*pipe]&0x40000U)==((cap&wanted)<<18));
   const auto clock=0x46140+4*pipe;assert(map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
   assert(!XE::display13DeferClock(f.access,clock,0,state.display13DPImage+0x4d991));
   assert(XE::display13DeferClock(f.access,clock,0,state.display13DPImage+0x4d990));assert(map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
+  assert(!display13FBPower.clockFaulted);
+  assert(XE::display13DeferClock(f.access,clock,0,state.display13DPImage+0x4d990));
+  assert(!display13FBPower.clockFaulted && map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
+  // Conflicting values stay suppressed and never replace the pending request.
+  assert(XE::display13DeferClock(f.access,clock,1,state.display13DPImage+0x4d990));
+  assert(display13FBPower.clockFaulted && display13DeferredClocks[pipe].value==0);
+  display13FBPower.clockFaulted=false;
   map.regs[0x70008+0x1000*pipe]=0;map.regs[0x64000+0x100*ddi]=0x80000000;
   assert(!XE::display13StopTranscoder(f.port)&&map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
   map.regs[0x64000+0x100*ddi]=0x80;map.regs[0x60540+0x1000*pipe]&=~0x80000000U;
@@ -68,3 +78,13 @@ with tempfile.TemporaryDirectory(prefix='display13-training-front-') as d:
  p=Path(d);(p/'test.cpp').write_text(prefix+code+extra)
  subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+
+ # Restoring the old non-idempotent queue must fail at the no-fault assertion.
+ before='(!deferred.pending || (deferred.port==port && deferred.value==value))'
+ assert before in code
+ with tempfile.TemporaryDirectory(prefix='display13-defer-fault-') as d:
+  p=Path(d);(p/'fault.cpp').write_text(prefix+code.replace(before,'!deferred.pending')+extra)
+  subprocess.run(['clang++','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
+  result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
+  assert result.returncode!=0 and 'Assertion failed:' in result.stderr
+  print('PASS rejected semantic fault: repeated deferred stop faults')
